@@ -13,7 +13,6 @@ aislamiento multiusuario.
 | **Informe de Valor (Entregable 7)** | [`docs/INFORME_DE_VALOR_EVA4.md`](./docs/INFORME_DE_VALOR_EVA4.md) | Justificación de arquitectura, usuarios, problema y 3 características avanzadas (IA, Tiempo Real, 3D/Gráficos). |
 | **Evidencias Verificables (Entregable 3)** | [`docs/EVIDENCIAS_EVA4.md`](./docs/EVIDENCIAS_EVA4.md) | Salidas de tests, respuestas HTTP/JSON reales, reglas de seguridad y capturas de funcionamiento. |
 | **Video Demostrativo (Entregable 6)** | [https://youtu.be/H4_iMv4RKBg](https://youtu.be/H4_iMv4RKBg) | Presentación y demostración end-to-end (Alexander Cortés y Angelo Zamora). |
-| **Guion Video Demostrativo** | [`docs/GUION_VIDEO_DEMOSTRATIVO.md`](./docs/GUION_VIDEO_DEMOSTRATIVO.md) | Pauta cronológica minuto a minuto (6 a 10 min) con roles divididos entre Alexander Cortés y Angelo Zamora. |
 | **Pruebas Automatizadas Postman** | [`tests/SmartGarden_EVA4_Postman_Collection.json`](./tests/SmartGarden_EVA4_Postman_Collection.json) | Colección v2.1 con aserciones para Auth JWT, FloraBot IA, CRUD Macetas y Catálogo (200 OK, 400, 401). |
 | **Plantilla de Entorno Seguro** | [`.env.example`](./.env.example) | Variables de entorno del servidor (PostgreSQL, Groq Cloud, Django Secret). |
 | **Documentación Swagger / OpenAPI** | [https://smart-garden-api-django.vercel.app/api/docs/](https://smart-garden-api-django.vercel.app/api/docs/) | Documentación interactiva de la API REST en producción. |
