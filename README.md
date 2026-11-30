@@ -19,6 +19,8 @@ aislamiento multiusuario.
 | **Documentación Swagger / OpenAPI** | [https://smart-garden-api-django.vercel.app/api/docs/](https://smart-garden-api-django.vercel.app/api/docs/) | Documentación interactiva de la API REST en producción. |
 | **API en Producción (Vercel)** | [https://smart-garden-api-django.vercel.app/](https://smart-garden-api-django.vercel.app/) | Despliegue cloud del backend en producción. |
 | **Portal Web Consumidor (Vercel)** | [https://smart-garden-web-react.vercel.app/](https://smart-garden-web-react.vercel.app/) | Cliente consumidor web con Gemelo 3D, Chart.js y FloraBot IA. |
+| **Repositorio GitHub (API-Django)** | [SmartGarden-API-Django](https://github.com/Vanot751/SmartGarden-API-Django) | Código fuente del backend. |
+| **Repositorio GitHub (Web-React)** | [SmartGarden-Web-React](https://github.com/Vanot751/SmartGarden-Web-React) | Código fuente del cliente web. |
 
 ---
 
