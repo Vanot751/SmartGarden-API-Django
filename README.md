@@ -11,7 +11,9 @@ aislamiento multiusuario.
 | Entregable | Archivo / Recurso | Descripción |
 | :--- | :--- | :--- |
 | **Informe de Valor (Entregable 7)** | [`docs/INFORME_DE_VALOR_EVA4.md`](./docs/INFORME_DE_VALOR_EVA4.md) | Justificación de arquitectura, usuarios, problema y 3 características avanzadas (IA, Tiempo Real, 3D/Gráficos). |
-| **Guion Video Demostrativo (Entregable 6)** | [`docs/GUION_VIDEO_DEMOSTRATIVO.md`](./docs/GUION_VIDEO_DEMOSTRATIVO.md) | Pauta cronológica minuto a minuto (6 a 10 min) con roles divididos entre Alexander Cortés y Angelo Zamora. |
+| **Evidencias Verificables (Entregable 3)** | [`docs/EVIDENCIAS_EVA4.md`](./docs/EVIDENCIAS_EVA4.md) | Salidas de tests, respuestas HTTP/JSON reales, reglas de seguridad y capturas de funcionamiento. |
+| **Video Demostrativo (Entregable 6)** | [https://youtu.be/H4_iMv4RKBg](https://youtu.be/H4_iMv4RKBg) | Presentación y demostración end-to-end (Alexander Cortés y Angelo Zamora). |
+| **Guion Video Demostrativo** | [`docs/GUION_VIDEO_DEMOSTRATIVO.md`](./docs/GUION_VIDEO_DEMOSTRATIVO.md) | Pauta cronológica minuto a minuto (6 a 10 min) con roles divididos entre Alexander Cortés y Angelo Zamora. |
 | **Pruebas Automatizadas Postman** | [`tests/SmartGarden_EVA4_Postman_Collection.json`](./tests/SmartGarden_EVA4_Postman_Collection.json) | Colección v2.1 con aserciones para Auth JWT, FloraBot IA, CRUD Macetas y Catálogo (200 OK, 400, 401). |
 | **Plantilla de Entorno Seguro** | [`.env.example`](./.env.example) | Variables de entorno del servidor (PostgreSQL, Groq Cloud, Django Secret). |
 | **Documentación Swagger / OpenAPI** | [https://smart-garden-api-django.vercel.app/api/docs/](https://smart-garden-api-django.vercel.app/api/docs/) | Documentación interactiva de la API REST en producción. |
@@ -321,6 +323,7 @@ contiene `manage.py`. Vercel usa `config/wsgi.py` como una Function y ejecuta
    DATABASE_URL=postgresql://...
    PLANT_API_BASE_URL=https://perenual.com/api/species-list
    PLANT_API_KEY=<api-key>
+   GROQ_API_KEY=<api-key-groq>
    CORS_ALLOWED_ORIGINS=https://smart-garden-web-react.vercel.app
    ```
 
@@ -356,7 +359,25 @@ URLs públicas:
 ```text
 Backend:  https://smart-garden-api-django.vercel.app/
 Frontend: https://smart-garden-web-react.vercel.app/
+Swagger:  https://smart-garden-api-django.vercel.app/api/docs/
+Video:    https://youtu.be/H4_iMv4RKBg
 ```
+
+## Credenciales de Prueba (No Sensibles)
+
+Para evaluar el flujo end-to-end sin exponer contraseñas de producción en el repositorio:
+
+- **Registro instantáneo (API / Web):** Puedes crear una cuenta de prueba aislada desde la pantalla de registro en [smart-garden-web-react.vercel.app/login?mode=register](https://smart-garden-web-react.vercel.app/login?mode=register) o mediante `POST /api/auth/register/`.
+- **Autenticación dual:** El endpoint `POST /api/token/` (y `/api/auth/login/`) acepta tanto **nombre de usuario** como **correo electrónico registrado**.
+- **Colección Postman:** Importar [`tests/SmartGarden_EVA4_Postman_Collection.json`](./tests/SmartGarden_EVA4_Postman_Collection.json) y colocar las credenciales del usuario de prueba en el body del primer request (`[ÉXITO] Login - Obtener Tokens JWT`).
+
+## Declaración de Uso de IA Generativa
+
+En cumplimiento con las condiciones de la Evaluación Sumativa 4:
+
+- **Apoyo al desarrollo:** Se utilizaron asistentes de IA generativa como apoyo para redacción de documentación técnica, refactorización de componentes UI, generación de casos de prueba (Django `APITestCase` y colección Postman) y diagnóstico de errores de integración. Todo el código generado fue revisado, adaptado, probado y comprendido íntegramente por **Alexander Cortés** y **Angelo Zamora**.
+- **IA en producción (característica del sistema):** La funcionalidad **FloraBot IA** (`/api/chat/`) consume la API de **GroqCloud** (`openai/gpt-oss-120b`) desde el backend Django usando `GROQ_API_KEY` protegida en variables de entorno, inyectando telemetría real de la maceta activa (`plant_context`).
+
 
 La aplicación web y Android deben usar la URL pública del backend incluyendo
 `/api`:

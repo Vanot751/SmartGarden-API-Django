@@ -8,6 +8,7 @@
 * **Portal Web (Cliente Consumidor):** [https://smart-garden-web-react.vercel.app](https://smart-garden-web-react.vercel.app)  
 * **API REST (Backend Django):** [https://smart-garden-api-django.vercel.app](https://smart-garden-api-django.vercel.app)  
 * **Documentación Swagger / OpenAPI:** [https://smart-garden-api-django.vercel.app/api/docs/](https://smart-garden-api-django.vercel.app/api/docs/)  
+* **Video Demostrativo (YouTube):** [https://youtu.be/H4_iMv4RKBg](https://youtu.be/H4_iMv4RKBg)  
 
 ---
 
