@@ -1,3 +1,4 @@
+import hmac
 import os
 import requests
 import math
@@ -809,7 +810,12 @@ class TelemetryLogViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         # Aislamiento estricto: ningún usuario puede ver telemetría de otro usuario
-        return TelemetryLog.objects.filter(module__user=self.request.user).select_related('module')
+        return (
+            TelemetryLog.objects
+            .filter(module__user=self.request.user)
+            .select_related('module')
+            .order_by('-timestamp')
+        )
 
     def perform_create(self, serializer):
         module = serializer.validated_data.get('module')
@@ -817,6 +823,48 @@ class TelemetryLogViewSet(viewsets.ModelViewSet):
             from rest_framework.exceptions import ValidationError
             raise ValidationError({'module': 'Este campo es obligatorio al crear directamente en /api/telemetry/.'})
         serializer.save()
+
+
+class IoTTelemetryIngestView(APIView):
+    """
+    Endpoint de ingesta directa para hardware ESP32: POST /api/iot/telemetry/
+    Autentica mediante la cabecera X-API-Key (IOT_INGEST_API_KEY) y resuelve el
+    GardenModule destino usando el campo 'nodo' del payload JSON.
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        expected_key = (getattr(settings, 'IOT_INGEST_API_KEY', '') or '').strip()
+        provided_key = (request.headers.get('X-API-Key') or '').strip()
+
+        if not expected_key or not provided_key or not hmac.compare_digest(provided_key, expected_key):
+            return Response(
+                {'detail': 'API Key inválida o ausente.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        nodo = str(request.data.get('nodo') or '').strip()
+        if not nodo:
+            return Response(
+                {'nodo': ['Este campo es obligatorio.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        module = GardenModule.objects.filter(nodo_id=nodo).first()
+        if module is None:
+            return Response(
+                {'detail': f"No existe un módulo registrado con nodo_id '{nodo}'."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        serializer = TelemetryLogSerializer(
+            data=request.data,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save(module=module, nodo=nodo)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 class TelemetryHistoryView(APIView):

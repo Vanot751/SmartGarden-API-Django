@@ -4,8 +4,8 @@ from .models import GardenModule, UserPlant, TelemetryLog
 
 @admin.register(GardenModule)
 class GardenModuleAdmin(admin.ModelAdmin):
-    list_display = ('nombre', 'mac_address', 'user', 'created_at')
-    search_fields = ('nombre', 'mac_address', 'user__username')
+    list_display = ('nombre', 'nodo_id', 'mac_address', 'user', 'created_at')
+    search_fields = ('nombre', 'nodo_id', 'mac_address', 'user__username')
     list_filter = ('created_at',)
 
 
@@ -17,7 +17,17 @@ class UserPlantAdmin(admin.ModelAdmin):
 
 @admin.register(TelemetryLog)
 class TelemetryLogAdmin(admin.ModelAdmin):
-    list_display = ('module', 'temperatura', 'humedad', 'luz', 'timestamp')
-    list_filter = ('module', 'timestamp')
+    list_display = (
+        'module',
+        'nodo',
+        'temperatura',
+        'humedad',
+        'humedad_ambiente',
+        'luz',
+        'bomba_agua',
+        'nebulizador',
+        'timestamp',
+    )
+    list_filter = ('module', 'bomba_agua', 'nebulizador', 'timestamp')
     readonly_fields = ('timestamp',)
 

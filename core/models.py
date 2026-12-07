@@ -24,6 +24,14 @@ class GardenModule(models.Model):
         validators=[mac_validator],
         help_text='Identificador único de hardware (formato AA:BB:CC:DD:EE:FF)'
     )
+    nodo_id = models.CharField(
+        max_length=100,
+        unique=True,
+        null=True,
+        blank=True,
+        verbose_name='ID de Nodo IoT',
+        help_text='Identificador lógico enviado por el ESP32 (ej. nodo_central_01)'
+    )
     nombre = models.CharField(max_length=100, verbose_name='Nombre del Módulo')
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -86,8 +94,27 @@ class TelemetryLog(models.Model):
         verbose_name='Módulo IoT'
     )
     temperatura = models.FloatField(help_text='Temperatura ambiente en °C')
-    humedad = models.FloatField(help_text='Humedad relativa/suelo en %')
+    humedad = models.FloatField(help_text='Humedad de suelo en %')
+    humedad_ambiente = models.FloatField(
+        null=True,
+        blank=True,
+        help_text='Humedad relativa del ambiente en %'
+    )
     luz = models.FloatField(help_text='Nivel de luminosidad en Lux / %')
+    bomba_agua = models.BooleanField(
+        default=False,
+        help_text='Estado del actuador bomba de agua'
+    )
+    nebulizador = models.BooleanField(
+        default=False,
+        help_text='Estado del actuador nebulizador'
+    )
+    nodo = models.CharField(
+        max_length=100,
+        blank=True,
+        default='',
+        help_text='Identificador del nodo IoT que reportó la lectura'
+    )
     timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:

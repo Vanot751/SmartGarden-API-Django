@@ -67,18 +67,69 @@ class RegisterSerializer(serializers.ModelSerializer):
 class TelemetryLogSerializer(serializers.ModelSerializer):
     """
     Serializador para registros históricos e ingesta de telemetría IoT.
+    Acepta tanto el formato plano clásico como el payload anidado del ESP32
+    (nodo, sensores.*, actuadores.*).
     """
     class Meta:
         model = TelemetryLog
-        fields = ('id', 'module', 'temperatura', 'humedad', 'luz', 'timestamp')
+        fields = (
+            'id',
+            'module',
+            'nodo',
+            'temperatura',
+            'humedad',
+            'humedad_ambiente',
+            'luz',
+            'bomba_agua',
+            'nebulizador',
+            'timestamp',
+        )
         read_only_fields = ('id', 'timestamp')
         extra_kwargs = {
-            'module': {'required': False}
+            'module': {'required': False},
+            'nodo': {'required': False},
+            'humedad_ambiente': {'required': False, 'allow_null': True},
+            'bomba_agua': {'required': False},
+            'nebulizador': {'required': False},
         }
+
+    def to_internal_value(self, data):
+        if hasattr(data, 'get') and (
+            isinstance(data.get('sensores'), dict)
+            or isinstance(data.get('actuadores'), dict)
+        ):
+            normalized = dict(data)
+            sensores = data.get('sensores')
+            if isinstance(sensores, dict):
+                if 'temperatura' not in normalized and 'temperatura' in sensores:
+                    normalized['temperatura'] = sensores['temperatura']
+                if 'humedad' not in normalized:
+                    if 'humedadSuelo' in sensores:
+                        normalized['humedad'] = sensores['humedadSuelo']
+                    elif 'humedad' in sensores:
+                        normalized['humedad'] = sensores['humedad']
+                if 'humedad_ambiente' not in normalized and 'humedadAmbiente' in sensores:
+                    normalized['humedad_ambiente'] = sensores['humedadAmbiente']
+                if 'luz' not in normalized:
+                    if 'luzSolar' in sensores:
+                        normalized['luz'] = sensores['luzSolar']
+                    elif 'luz' in sensores:
+                        normalized['luz'] = sensores['luz']
+
+            actuadores = data.get('actuadores')
+            if isinstance(actuadores, dict):
+                if 'bomba_agua' not in normalized and 'bombaAgua' in actuadores:
+                    normalized['bomba_agua'] = actuadores['bombaAgua']
+                if 'nebulizador' not in normalized and 'nebulizador' in actuadores:
+                    normalized['nebulizador'] = actuadores['nebulizador']
+
+            data = normalized
+        return super().to_internal_value(data)
 
     def validate_module(self, value):
         request = self.context.get('request')
-        if request and value and value.user != request.user:
+        user = getattr(request, 'user', None)
+        if request and user and user.is_authenticated and value and value.user != user:
             raise serializers.ValidationError(
                 'No tienes permiso para registrar telemetría en un módulo de otro usuario.'
             )
@@ -131,5 +182,5 @@ class GardenModuleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = GardenModule
-        fields = ('id', 'user', 'mac_address', 'nombre', 'plant', 'created_at')
+        fields = ('id', 'user', 'mac_address', 'nodo_id', 'nombre', 'plant', 'created_at')
         read_only_fields = ('id', 'user', 'plant', 'created_at')

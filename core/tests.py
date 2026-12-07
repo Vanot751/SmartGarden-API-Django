@@ -1,8 +1,10 @@
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 from unittest.mock import patch
+
+from .models import GardenModule, TelemetryLog
 
 from .views import (
     PLANT_IMAGE_CACHE,
@@ -198,3 +200,88 @@ class PlantImageResolverTests(SimpleTestCase):
         )
 
         self.assertEqual(resolved, LOCAL_PLANT_PLACEHOLDER)
+
+
+@override_settings(IOT_INGEST_API_KEY='test-iot-secret-key')
+class IoTTelemetryIngestTests(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username='iot-owner',
+            password='StrongGardenPass123!',
+        )
+        self.module = GardenModule.objects.create(
+            user=self.user,
+            mac_address='AA:BB:CC:DD:EE:01',
+            nodo_id='nodo_central_01',
+            nombre='Maceta Central',
+        )
+        self.esp32_payload = {
+            'nodo': 'nodo_central_01',
+            'sensores': {
+                'temperatura': 24.5,
+                'humedadAmbiente': 58,
+                'humedadSuelo': 42,
+                'luzSolar': 85,
+            },
+            'actuadores': {
+                'bombaAgua': False,
+                'nebulizador': True,
+            },
+        }
+
+    def test_iot_ingest_accepts_esp32_payload_and_exposes_fields_on_get(self):
+        response = self.client.post(
+            '/api/iot/telemetry/',
+            self.esp32_payload,
+            format='json',
+            HTTP_X_API_KEY='test-iot-secret-key',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['module'], self.module.id)
+        self.assertEqual(response.data['nodo'], 'nodo_central_01')
+        self.assertEqual(response.data['temperatura'], 24.5)
+        self.assertEqual(response.data['humedad'], 42.0)
+        self.assertEqual(response.data['humedad_ambiente'], 58.0)
+        self.assertEqual(response.data['luz'], 85.0)
+        self.assertIs(response.data['bomba_agua'], False)
+        self.assertIs(response.data['nebulizador'], True)
+
+        self.client.force_authenticate(user=self.user)
+        get_response = self.client.get('/api/telemetry/')
+        self.assertEqual(get_response.status_code, status.HTTP_200_OK)
+        item = get_response.data['results'][0]
+        self.assertEqual(item['humedad_ambiente'], 58.0)
+        self.assertIs(item['bomba_agua'], False)
+        self.assertIs(item['nebulizador'], True)
+        self.assertEqual(item['nodo'], 'nodo_central_01')
+
+    def test_iot_ingest_rejects_missing_or_invalid_api_key(self):
+        for headers in ({}, {'HTTP_X_API_KEY': 'wrong-key'}):
+            response = self.client.post(
+                '/api/iot/telemetry/',
+                self.esp32_payload,
+                format='json',
+                **headers,
+            )
+            self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_iot_ingest_returns_404_when_nodo_not_found(self):
+        payload = {**self.esp32_payload, 'nodo': 'nodo_inexistente'}
+        response = self.client.post(
+            '/api/iot/telemetry/',
+            payload,
+            format='json',
+            HTTP_X_API_KEY='test-iot-secret-key',
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_legacy_flat_payload_still_works_on_module_endpoint(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            f'/api/modules/{self.module.id}/telemetry/',
+            {'temperatura': 23.0, 'humedad': 55.0, 'luz': 70.0},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(TelemetryLog.objects.filter(module=self.module).count(), 1)
