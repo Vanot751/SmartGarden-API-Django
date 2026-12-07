@@ -139,12 +139,17 @@ class TelemetryLogSerializer(serializers.ModelSerializer):
 class UserPlantSerializer(serializers.ModelSerializer):
     """
     Serializador para la planta asignada 1-a-1 a un GardenModule.
+    Expone nodo_id (solo lectura) desde el módulo asociado para distinguir
+    plantas conectadas a un nodo IoT real de las plantas en modo simulación.
     """
+    nodo_id = serializers.ReadOnlyField(source='module.nodo_id')
+
     class Meta:
         model = UserPlant
         fields = (
             'id',
             'module',
+            'nodo_id',
             'api_species_id',
             'apodo',
             'temp_min',
@@ -152,7 +157,7 @@ class UserPlantSerializer(serializers.ModelSerializer):
             'humedad_optima',
             'assigned_at',
         )
-        read_only_fields = ('id', 'assigned_at')
+        read_only_fields = ('id', 'nodo_id', 'assigned_at')
 
     def validate_module(self, value):
         request = self.context.get('request')

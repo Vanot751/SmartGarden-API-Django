@@ -4,7 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 from unittest.mock import patch
 
-from .models import GardenModule, TelemetryLog
+from .models import GardenModule, UserPlant, TelemetryLog
 
 from .views import (
     PLANT_IMAGE_CACHE,
@@ -285,3 +285,85 @@ class IoTTelemetryIngestTests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(TelemetryLog.objects.filter(module=self.module).count(), 1)
+
+
+class MultiTenantNodeAndTelemetryFilterTests(APITestCase):
+    def setUp(self):
+        self.admin_user = get_user_model().objects.create_user(
+            username='admin-iot',
+            password='StrongGardenPass123!',
+        )
+        self.other_user = get_user_model().objects.create_user(
+            username='sim-user',
+            password='StrongGardenPass123!',
+        )
+        self.real_module = GardenModule.objects.create(
+            user=self.admin_user,
+            mac_address='AA:BB:CC:DD:EE:10',
+            nodo_id='nodo_central_01',
+            nombre='Maceta Velxio',
+        )
+        self.sim_module = GardenModule.objects.create(
+            user=self.admin_user,
+            mac_address='AA:BB:CC:DD:EE:11',
+            nodo_id=None,
+            nombre='Maceta Simulada',
+        )
+        self.other_module = GardenModule.objects.create(
+            user=self.other_user,
+            mac_address='AA:BB:CC:DD:EE:12',
+            nodo_id=None,
+            nombre='Maceta Otro Usuario',
+        )
+        self.real_plant = UserPlant.objects.create(
+            module=self.real_module,
+            api_species_id='smartgarden-limonero',
+            apodo='Limonero Real',
+        )
+        self.sim_plant = UserPlant.objects.create(
+            module=self.sim_module,
+            api_species_id='smartgarden-menta',
+            apodo='Menta Simulada',
+        )
+
+    def test_modules_and_user_plants_include_nodo_id(self):
+        self.client.force_authenticate(user=self.admin_user)
+
+        modules_resp = self.client.get('/api/modules/')
+        self.assertEqual(modules_resp.status_code, status.HTTP_200_OK)
+        modules_by_id = {m['id']: m for m in modules_resp.data['results']}
+        self.assertEqual(modules_by_id[self.real_module.id]['nodo_id'], 'nodo_central_01')
+        self.assertIsNone(modules_by_id[self.sim_module.id]['nodo_id'])
+
+        plants_resp = self.client.get('/api/user-plants/')
+        self.assertEqual(plants_resp.status_code, status.HTTP_200_OK)
+        plants_by_id = {p['id']: p for p in plants_resp.data['results']}
+        self.assertEqual(plants_by_id[self.real_plant.id]['nodo_id'], 'nodo_central_01')
+        self.assertIsNone(plants_by_id[self.sim_plant.id]['nodo_id'])
+
+    def test_telemetry_filter_by_module_multi_tenant_and_ordering(self):
+        older = TelemetryLog.objects.create(
+            module=self.real_module, temperatura=20.0, humedad=40.0, luz=50.0
+        )
+        newer = TelemetryLog.objects.create(
+            module=self.real_module, temperatura=25.0, humedad=45.0, luz=80.0
+        )
+        TelemetryLog.objects.create(
+            module=self.sim_module, temperatura=22.0, humedad=50.0, luz=60.0
+        )
+        TelemetryLog.objects.create(
+            module=self.other_module, temperatura=19.0, humedad=55.0, luz=70.0
+        )
+
+        # Admin filtra por su módulo real y recibe primero el registro más reciente
+        self.client.force_authenticate(user=self.admin_user)
+        resp = self.client.get(f'/api/telemetry/?module={self.real_module.id}')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        ids = [row['id'] for row in resp.data['results']]
+        self.assertEqual(ids, [newer.id, older.id])
+
+        # Otro usuario no puede ver telemetría del módulo real aunque pase ?module=<id>
+        self.client.force_authenticate(user=self.other_user)
+        other_resp = self.client.get(f'/api/telemetry/?module={self.real_module.id}')
+        self.assertEqual(other_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(other_resp.data['results'], [])
