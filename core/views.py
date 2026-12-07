@@ -1057,7 +1057,8 @@ Reglas obligatorias de comportamiento y estilo:
 4. Traductor botánico de nombres populares (Chile y Latinoamérica):
    - Si el usuario te pregunta de forma general sobre cómo buscar o traducir una planta chilena o común:
      * Respóndele de inmediato en el chat invitándolo a decirte la planta que busca, por ejemplo:
-       "¡Con gusto te ayudo! Dime qué planta chilena estás buscando (por ejemplo: **boldo**, **palqui**, **copihue**, **maitén**, **palto**, **limón sutil**, etc.) y te daré al instante su nombre científico exacto y su término en inglés para que lo ingreses en el buscador."
+       "¡Con gusto te ayudo! Dime qué planta chilena estás buscando (por ejemplo: **boldo**, **palqui**, **copihue**, **maitén**, **palto**, **limón sutil**, etc.)
+         y te daré al instante su nombre científico exacto y su término en inglés para que lo ingreses en el buscador."
    - Si el usuario te consulta por una planta popular específica (ej: boldo, palqui, maitén, copihue, etc.):
      * Entrega su **Nombre Científico** en cursiva (ej: *Peumus boldus*) y su **Nombre en Inglés** (ej: *Chilean boldo*).
      * Agrega una ficha compacta de 3 viñetas con sus requerimientos básicos: Riego (Bajo/Medio/Alto), Exposición solar y Rango térmico ideal.
@@ -1133,7 +1134,9 @@ class ChatbotAPIView(APIView):
                 context_lines.append(f"- Rango térmico seguro: {plant_context.get('temp_min')}°C a {plant_context.get('temp_max')}°C")
             if plant_context.get('humedad_min') is not None:
                 context_lines.append(f"- Humedad mínima del sustrato recomendada: {plant_context.get('humedad_min')}%")
-            context_lines.append("\nINSTRUCCIÓN CRÍTICA: El usuario tiene en pantalla su maceta y los sensores de telemetría IoT en tiempo real. Cuando consulte '¿cómo está mi planta?', 'estado de mi planta' o dudas sobre la maceta activa, diagnostica DIRECTAMENTE su condición actual usando estos valores reales y compáralos con las necesidades óptimas de la especie, sin pedirle que te vuelva a dar los datos.")
+            context_lines.append("\nINSTRUCCIÓN CRÍTICA: El usuario tiene en pantalla su maceta y los sensores de telemetría IoT en tiempo real." \
+            " Cuando consulte '¿cómo está mi planta?', 'estado de mi planta' o dudas sobre la maceta activa," \
+            " diagnostica DIRECTAMENTE su condición actual usando estos valores reales y compáralos con las necesidades óptimas de la especie, sin pedirle que te vuelva a dar los datos.")
             system_content += "\n".join(context_lines)
 
         # Inyectar el inventario de TODAS las plantas de la sesión del usuario (Flota Completa)
