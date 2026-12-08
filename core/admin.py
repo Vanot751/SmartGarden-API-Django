@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import GardenModule, UserPlant, TelemetryLog
+from .models import GardenModule, UserPlant, TelemetryLog, DeviceCommand
 
 
 @admin.register(GardenModule)
@@ -30,4 +30,11 @@ class TelemetryLogAdmin(admin.ModelAdmin):
     )
     list_filter = ('module', 'bomba_agua', 'nebulizador', 'timestamp')
     readonly_fields = ('timestamp',)
+
+
+@admin.register(DeviceCommand)
+class DeviceCommandAdmin(admin.ModelAdmin):
+    list_display = ('id', 'module', 'comando', 'valor', 'estado', 'created_at', 'executed_at')
+    list_filter = ('estado', 'comando', 'module')
+    readonly_fields = ('created_at', 'executed_at')
 

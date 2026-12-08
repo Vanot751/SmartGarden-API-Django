@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from .models import GardenModule, UserPlant, TelemetryLog
+from .models import GardenModule, UserPlant, TelemetryLog, DeviceCommand
 
 User = get_user_model()
 
@@ -84,13 +84,14 @@ class TelemetryLogSerializer(serializers.ModelSerializer):
             'nebulizador',
             'timestamp',
         )
-        read_only_fields = ('id', 'timestamp')
+        read_only_fields = ('id',)
         extra_kwargs = {
             'module': {'required': False},
             'nodo': {'required': False},
             'humedad_ambiente': {'required': False, 'allow_null': True},
             'bomba_agua': {'required': False},
             'nebulizador': {'required': False},
+            'timestamp': {'required': False},
         }
 
     def to_internal_value(self, data):
@@ -126,6 +127,34 @@ class TelemetryLogSerializer(serializers.ModelSerializer):
             data = normalized
         return super().to_internal_value(data)
 
+    def validate_temperatura(self, value):
+        if value < -20.0 or value > 80.0:
+            raise serializers.ValidationError(
+                'La temperatura debe estar entre -20.0 y 80.0 °C.'
+            )
+        return value
+
+    def validate_humedad(self, value):
+        if value < 0.0 or value > 100.0:
+            raise serializers.ValidationError(
+                'La humedad de suelo debe estar entre 0.0 y 100.0%.'
+            )
+        return value
+
+    def validate_humedad_ambiente(self, value):
+        if value is not None and (value < 0.0 or value > 100.0):
+            raise serializers.ValidationError(
+                'La humedad ambiente debe estar entre 0.0 y 100.0%.'
+            )
+        return value
+
+    def validate_luz(self, value):
+        if value < 0.0 or value > 100.0:
+            raise serializers.ValidationError(
+                'El nivel de luz debe estar entre 0.0 y 100.0%.'
+            )
+        return value
+
     def validate_module(self, value):
         request = self.context.get('request')
         user = getattr(request, 'user', None)
@@ -134,6 +163,24 @@ class TelemetryLogSerializer(serializers.ModelSerializer):
                 'No tienes permiso para registrar telemetría en un módulo de otro usuario.'
             )
         return value
+
+
+class DeviceCommandSerializer(serializers.ModelSerializer):
+    """
+    Serializador para comandos bidireccionales enviados desde la App/Web hacia el ESP32.
+    """
+    class Meta:
+        model = DeviceCommand
+        fields = (
+            'id',
+            'module',
+            'comando',
+            'valor',
+            'estado',
+            'created_at',
+            'executed_at',
+        )
+        read_only_fields = ('id', 'module', 'estado', 'created_at', 'executed_at')
 
 
 class UserPlantSerializer(serializers.ModelSerializer):

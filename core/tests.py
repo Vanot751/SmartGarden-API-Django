@@ -4,7 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 from unittest.mock import patch
 
-from .models import GardenModule, UserPlant, TelemetryLog
+from .models import GardenModule, UserPlant, TelemetryLog, DeviceCommand
 
 from .views import (
     PLANT_IMAGE_CACHE,
@@ -367,3 +367,173 @@ class MultiTenantNodeAndTelemetryFilterTests(APITestCase):
         other_resp = self.client.get(f'/api/telemetry/?module={self.real_module.id}')
         self.assertEqual(other_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(other_resp.data['results'], [])
+
+
+@override_settings(IOT_INGEST_API_KEY='test-iot-secret-key')
+class BidirectionalCommandsAndBatchTests(APITestCase):
+    def setUp(self):
+        self.owner = get_user_model().objects.create_user(
+            username='cmd-owner',
+            password='StrongGardenPass123!',
+        )
+        self.other = get_user_model().objects.create_user(
+            username='cmd-other',
+            password='StrongGardenPass123!',
+        )
+        self.module = GardenModule.objects.create(
+            user=self.owner,
+            mac_address='AA:BB:CC:DD:EE:20',
+            nodo_id='nodo_central_01',
+            nombre='Maceta Controlada',
+        )
+
+    def test_command_creation_deduplication_delivery_in_telemetry_and_ack(self):
+        # 1. Otro usuario no puede crear comandos en este módulo
+        self.client.force_authenticate(user=self.other)
+        forbidden = self.client.post(
+            f'/api/modules/{self.module.id}/commands/',
+            {'comando': 'bomba_agua', 'valor': True},
+            format='json',
+        )
+        self.assertEqual(forbidden.status_code, status.HTTP_404_NOT_FOUND)
+
+        # 2. Dueño crea dos comandos del mismo tipo; el primero pasa a 'failed'
+        self.client.force_authenticate(user=self.owner)
+        first = self.client.post(
+            f'/api/modules/{self.module.id}/commands/',
+            {'comando': 'bomba_agua', 'valor': True},
+            format='json',
+        )
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        first_id = first.data['id']
+
+        second = self.client.post(
+            f'/api/modules/{self.module.id}/commands/',
+            {'comando': 'bomba_agua', 'valor': False},
+            format='json',
+        )
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        second_id = second.data['id']
+
+        self.assertEqual(DeviceCommand.objects.get(pk=first_id).estado, 'failed')
+        self.assertEqual(DeviceCommand.objects.get(pk=second_id).estado, 'pending')
+
+        # 3. ESP32 envía telemetría y recibe pending_commands (que pasan a 'sent')
+        self.client.force_authenticate(user=None)
+        ingest = self.client.post(
+            '/api/iot/telemetry/',
+            {
+                'nodo': 'nodo_central_01',
+                'sensores': {
+                    'temperatura': 24.0,
+                    'humedadAmbiente': 55,
+                    'humedadSuelo': 40,
+                    'luzSolar': 75,
+                },
+                'actuadores': {'bombaAgua': False, 'nebulizador': False},
+            },
+            format='json',
+            HTTP_X_API_KEY='test-iot-secret-key',
+        )
+        self.assertEqual(ingest.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            ingest.data['pending_commands'],
+            [{'id': second_id, 'comando': 'bomba_agua', 'valor': False}],
+        )
+        self.assertEqual(DeviceCommand.objects.get(pk=second_id).estado, 'sent')
+
+        # 4. GET /api/iot/commands/?nodo=... devuelve el comando aún en 'sent'
+        poll = self.client.get(
+            '/api/iot/commands/?nodo=nodo_central_01',
+            HTTP_X_API_KEY='test-iot-secret-key',
+        )
+        self.assertEqual(poll.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(poll.data), 1)
+        self.assertEqual(poll.data[0]['id'], second_id)
+
+        # 5. ESP32 confirma con ACK -> pasa a 'executed' con executed_at
+        ack = self.client.post(
+            f'/api/iot/commands/{second_id}/ack/',
+            {},
+            format='json',
+            HTTP_X_API_KEY='test-iot-secret-key',
+        )
+        self.assertEqual(ack.status_code, status.HTTP_200_OK)
+        self.assertEqual(ack.data['estado'], 'executed')
+        self.assertIsNotNone(ack.data['executed_at'])
+
+    def test_offline_batch_ingest_preserves_timestamps_and_validates_limits_and_ranges(self):
+        # Batch válido con timestamps históricos
+        batch_payload = {
+            'nodo': 'nodo_central_01',
+            'lecturas': [
+                {
+                    'sensores': {
+                        'temperatura': 21.5,
+                        'humedadAmbiente': 60,
+                        'humedadSuelo': 48,
+                        'luzSolar': 30,
+                    },
+                    'actuadores': {'bombaAgua': False, 'nebulizador': False},
+                    'timestamp': '2026-12-07T10:00:00Z',
+                },
+                {
+                    'sensores': {
+                        'temperatura': 25.0,
+                        'humedadAmbiente': 52,
+                        'humedadSuelo': 44,
+                        'luzSolar': 82,
+                    },
+                    'actuadores': {'bombaAgua': True, 'nebulizador': False},
+                    'timestamp': '2026-12-07T11:00:00Z',
+                },
+            ],
+        }
+        resp = self.client.post(
+            '/api/iot/telemetry/',
+            batch_payload,
+            format='json',
+            HTTP_X_API_KEY='test-iot-secret-key',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resp.data['created'], 2)
+        self.assertIn('pending_commands', resp.data)
+        self.assertEqual(TelemetryLog.objects.filter(module=self.module).count(), 2)
+        timestamps = list(
+            TelemetryLog.objects.filter(module=self.module)
+            .order_by('timestamp')
+            .values_list('timestamp', flat=True)
+        )
+        self.assertEqual(timestamps[0].hour, 10)
+        self.assertEqual(timestamps[1].hour, 11)
+
+        # Rechaza valores fuera de rango físico (integridad)
+        bad_range = self.client.post(
+            '/api/iot/telemetry/',
+            {
+                'nodo': 'nodo_central_01',
+                'sensores': {
+                    'temperatura': 150.0,
+                    'humedadSuelo': 40,
+                    'luzSolar': 50,
+                },
+            },
+            format='json',
+            HTTP_X_API_KEY='test-iot-secret-key',
+        )
+        self.assertEqual(bad_range.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Rechaza más de 50 lecturas en un batch
+        too_many = self.client.post(
+            '/api/iot/telemetry/',
+            {
+                'nodo': 'nodo_central_01',
+                'lecturas': [
+                    {'sensores': {'temperatura': 22.0, 'humedadSuelo': 50, 'luzSolar': 60}}
+                    for _ in range(51)
+                ],
+            },
+            format='json',
+            HTTP_X_API_KEY='test-iot-secret-key',
+        )
+        self.assertEqual(too_many.status_code, status.HTTP_400_BAD_REQUEST)

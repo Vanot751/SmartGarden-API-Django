@@ -19,6 +19,8 @@ from core.views import (
     TelemetryLogViewSet,
     TelemetryHistoryView,
     IoTTelemetryIngestView,
+    IoTCommandsListView,
+    IoTCommandAckView,
     PlantSearchProxy,
     RegisterView,
     ChatbotAPIView,
@@ -57,6 +59,8 @@ urlpatterns = [
     path('api/plants/search/', PlantSearchProxy.as_view(), name='plant_search_proxy'),
     path('api/telemetry/history/', TelemetryHistoryView.as_view(), name='telemetry_history'),
     path('api/iot/telemetry/', IoTTelemetryIngestView.as_view(), name='iot_telemetry_ingest'),
+    path('api/iot/commands/', IoTCommandsListView.as_view(), name='iot_commands_list'),
+    path('api/iot/commands/<int:command_id>/ack/', IoTCommandAckView.as_view(), name='iot_command_ack'),
     path('api/chat/', ChatbotAPIView.as_view(), name='chatbot_api'),
 
     # Rutas generadas por DefaultRouter bajo /api/

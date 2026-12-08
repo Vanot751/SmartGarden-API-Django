@@ -1,6 +1,7 @@
 from django.db import models
 from django.conf import settings
 from django.core.validators import RegexValidator
+from django.utils import timezone
 
 mac_validator = RegexValidator(
     regex=r'^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$',
@@ -115,7 +116,7 @@ class TelemetryLog(models.Model):
         default='',
         help_text='Identificador del nodo IoT que reportó la lectura'
     )
-    timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
+    timestamp = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:
         verbose_name = 'Registro de Telemetría'
@@ -124,4 +125,52 @@ class TelemetryLog(models.Model):
 
     def __str__(self):
         return f"[{self.timestamp.strftime('%Y-%m-%d %H:%M:%S')}] {self.module.mac_address} | T:{self.temperatura}°C H:{self.humedad}% L:{self.luz}"
+
+
+class DeviceCommand(models.Model):
+    """
+    Cola de comandos bidireccionales enviados desde la App/Web hacia un módulo IoT (ESP32).
+    """
+    COMMAND_CHOICES = (
+        ('bomba_agua', 'Bomba de agua'),
+        ('nebulizador', 'Nebulizador'),
+        ('emergency_stop', 'Paro de emergencia'),
+        ('modo_auto', 'Modo automático'),
+    )
+    STATUS_CHOICES = (
+        ('pending', 'Pendiente'),
+        ('sent', 'Enviado'),
+        ('executed', 'Ejecutado'),
+        ('failed', 'Fallido'),
+    )
+
+    module = models.ForeignKey(
+        GardenModule,
+        on_delete=models.CASCADE,
+        related_name='commands',
+        verbose_name='Módulo IoT'
+    )
+    comando = models.CharField(
+        max_length=32,
+        choices=COMMAND_CHOICES,
+        verbose_name='Comando'
+    )
+    valor = models.BooleanField(default=False, verbose_name='Valor')
+    estado = models.CharField(
+        max_length=16,
+        choices=STATUS_CHOICES,
+        default='pending',
+        db_index=True,
+        verbose_name='Estado'
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    executed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Comando de Dispositivo'
+        verbose_name_plural = 'Comandos de Dispositivos'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"[{self.estado}] {self.module.nombre}: {self.comando}={self.valor}"
 

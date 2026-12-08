@@ -17,11 +17,12 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from django_filters.rest_framework import DjangoFilterBackend
-from .models import GardenModule, UserPlant, TelemetryLog
+from .models import GardenModule, UserPlant, TelemetryLog, DeviceCommand
 from .serializers import (
     GardenModuleSerializer,
     UserPlantSerializer,
     TelemetryLogSerializer,
+    DeviceCommandSerializer,
     RegisterSerializer,
     EmailOrUsernameTokenObtainPairSerializer,
 )
@@ -785,6 +786,35 @@ class GardenModuleViewSet(viewsets.ModelViewSet):
         serializer.save(module=module)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
+    @action(detail=True, methods=['get', 'post'], url_path='commands')
+    def commands(self, request, pk=None):
+        """
+        Control bidireccional de actuadores desde la App/Web:
+        - GET /api/modules/{id}/commands/: lista comandos recientes del módulo.
+        - POST /api/modules/{id}/commands/: crea un comando pendiente y marca como
+          'failed' cualquier comando 'pending' previo del mismo tipo para evitar duplicados.
+        """
+        module = self.get_object()  # Valida pertenencia estricta a request.user
+
+        if request.method == 'GET':
+            queryset = DeviceCommand.objects.filter(module=module).order_by('-created_at')
+            serializer = DeviceCommandSerializer(queryset, many=True)
+            return Response(serializer.data, status=status.HTTP_200_OK)
+
+        serializer = DeviceCommandSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        comando = serializer.validated_data['comando']
+
+        # Reemplaza comandos previos aún pendientes del mismo actuador/comando
+        DeviceCommand.objects.filter(
+            module=module,
+            comando=comando,
+            estado='pending',
+        ).update(estado='failed')
+
+        command = serializer.save(module=module)
+        return Response(DeviceCommandSerializer(command).data, status=status.HTTP_201_CREATED)
+
 
 class UserPlantViewSet(viewsets.ModelViewSet):
     """
@@ -825,20 +855,48 @@ class TelemetryLogViewSet(viewsets.ModelViewSet):
         serializer.save()
 
 
+def _is_valid_iot_api_key(request):
+    expected_key = (getattr(settings, 'IOT_INGEST_API_KEY', '') or '').strip()
+    provided_key = (request.headers.get('X-API-Key') or '').strip()
+    return bool(expected_key and provided_key and hmac.compare_digest(provided_key, expected_key))
+
+
 class IoTTelemetryIngestView(APIView):
     """
     Endpoint de ingesta directa para hardware ESP32: POST /api/iot/telemetry/
     Autentica mediante la cabecera X-API-Key (IOT_INGEST_API_KEY) y resuelve el
     GardenModule destino usando el campo 'nodo' del payload JSON.
+    Soporta envío individual (1 objeto) o sincronización offline/batch ('lecturas', máx. 50).
+    Siempre incluye 'pending_commands' en la respuesta 201 para control bidireccional.
     """
     authentication_classes = []
     permission_classes = [AllowAny]
+    MAX_BATCH_SIZE = 50
+
+    @staticmethod
+    def _pop_pending_commands(module):
+        pending_qs = list(
+            DeviceCommand.objects.filter(
+                module=module,
+                estado='pending',
+            ).order_by('created_at')
+        )
+        if pending_qs:
+            DeviceCommand.objects.filter(
+                id__in=[cmd.id for cmd in pending_qs],
+                estado='pending',
+            ).update(estado='sent')
+        return [
+            {
+                'id': cmd.id,
+                'comando': cmd.comando,
+                'valor': cmd.valor,
+            }
+            for cmd in pending_qs
+        ]
 
     def post(self, request):
-        expected_key = (getattr(settings, 'IOT_INGEST_API_KEY', '') or '').strip()
-        provided_key = (request.headers.get('X-API-Key') or '').strip()
-
-        if not expected_key or not provided_key or not hmac.compare_digest(provided_key, expected_key):
+        if not _is_valid_iot_api_key(request):
             return Response(
                 {'detail': 'API Key inválida o ausente.'},
                 status=status.HTTP_401_UNAUTHORIZED,
@@ -858,13 +916,118 @@ class IoTTelemetryIngestView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        # Modo batch / sincronización offline
+        if 'lecturas' in request.data:
+            lecturas = request.data.get('lecturas')
+            if not isinstance(lecturas, list) or len(lecturas) == 0:
+                return Response(
+                    {'lecturas': ['Debe ser una lista no vacía de lecturas.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if len(lecturas) > self.MAX_BATCH_SIZE:
+                return Response(
+                    {'lecturas': [f'El máximo permitido por petición batch es de {self.MAX_BATCH_SIZE} lecturas.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            serializer = TelemetryLogSerializer(
+                data=lecturas,
+                many=True,
+                context={'request': request},
+            )
+            serializer.is_valid(raise_exception=True)
+            serializer.save(module=module, nodo=nodo)
+            pending_commands = self._pop_pending_commands(module)
+            return Response(
+                {
+                    'nodo': nodo,
+                    'created': len(serializer.data),
+                    'results': serializer.data,
+                    'pending_commands': pending_commands,
+                },
+                status=status.HTTP_201_CREATED,
+            )
+
+        # Modo individual (1 objeto)
         serializer = TelemetryLogSerializer(
             data=request.data,
             context={'request': request},
         )
         serializer.is_valid(raise_exception=True)
         serializer.save(module=module, nodo=nodo)
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        pending_commands = self._pop_pending_commands(module)
+        return Response(
+            {
+                **serializer.data,
+                'pending_commands': pending_commands,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class IoTCommandsListView(APIView):
+    """
+    Endpoint de consulta de comandos pendientes/enviados para el ESP32:
+    GET /api/iot/commands/?nodo=<nodo_id> (autenticado con X-API-Key).
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        if not _is_valid_iot_api_key(request):
+            return Response(
+                {'detail': 'API Key inválida o ausente.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        nodo = (request.query_params.get('nodo') or '').strip()
+        if not nodo:
+            return Response(
+                {'nodo': ['El parámetro de consulta "nodo" es obligatorio.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        module = GardenModule.objects.filter(nodo_id=nodo).first()
+        if module is None:
+            return Response(
+                {'detail': f"No existe un módulo registrado con nodo_id '{nodo}'."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        commands = DeviceCommand.objects.filter(
+            module=module,
+            estado__in=['pending', 'sent'],
+        ).order_by('created_at')
+        serializer = DeviceCommandSerializer(commands, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class IoTCommandAckView(APIView):
+    """
+    Confirmación de ejecución de comando desde el ESP32:
+    POST /api/iot/commands/<int:command_id>/ack/ (autenticado con X-API-Key).
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request, command_id):
+        if not _is_valid_iot_api_key(request):
+            return Response(
+                {'detail': 'API Key inválida o ausente.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        command = DeviceCommand.objects.filter(pk=command_id).first()
+        if command is None:
+            return Response(
+                {'detail': f'No existe el comando #{command_id}.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        command.estado = 'executed'
+        command.executed_at = timezone.now()
+        command.save(update_fields=['estado', 'executed_at'])
+        return Response(DeviceCommandSerializer(command).data, status=status.HTTP_200_OK)
 
 
 class TelemetryHistoryView(APIView):
