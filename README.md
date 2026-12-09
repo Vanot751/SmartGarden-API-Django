@@ -48,7 +48,7 @@ flowchart TD
     end
 
     subgraph REALTIME["⚡ Capa de Tiempo Real (Baja Latencia)"]
-        Firebase[("«database: NoSQL»<br/><b>Firebase Realtime Database</b><br/>Broker Pub/Sub Multi-Tenant<br/><b>★ Caract. 1: Tiempo Real &lt; 30ms</b>")]:::brokerStyle
+        SupabaseRT[("«service: WebSocket»<br/><b>Supabase Realtime</b><br/>Phoenix Channels (postgres_changes)<br/><b>★ Caract. 1: Tiempo Real (&lt; 1 s)</b>")]:::brokerStyle
     end
 
     subgraph BACKEND["⚙️ Capa de Negocio (Backend Serverless)"]
@@ -73,10 +73,11 @@ flowchart TD
     Operador -->|"Navegación HTTPS"| WebApp
     Operador -->|"Interacción Táctil"| MobileApp
 
-    %% Flujos de Telemetría y Tiempo Real
-    ESP32 ==>|"HTTP PUT (JSON / WiFi)"| Firebase
-    Firebase ==>|"Streaming SSE (sub-30ms)"| MobileApp
-    Firebase <==>|"EventSource Bidireccional"| WebApp
+    %% Flujos de Telemetría, Comandos y Tiempo Real
+    ESP32 <==>|"HTTPS POST/GET (X-API-Key)"| DjangoAPI
+    SupabaseDB ==>|"INSERT Trigger (WAL)"| SupabaseRT
+    SupabaseRT ==>|"WSS Phoenix Channels (&lt; 1 s)"| MobileApp
+    SupabaseRT ==>|"WSS Realtime (&lt; 1 s)"| WebApp
 
     %% Flujos de Autenticación y Negocio REST
     WebApp -->|"HTTPS / REST (JWT Bearer)"| DjangoAPI
