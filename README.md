@@ -20,6 +20,7 @@ aislamiento multiusuario.
 | **Portal Web Consumidor (Vercel)** | [https://smart-garden-web-react.vercel.app/](https://smart-garden-web-react.vercel.app/) | Cliente consumidor web con Gemelo 3D, Chart.js y FloraBot IA. |
 | **Repositorio GitHub (API-Django)** | [SmartGarden-API-Django](https://github.com/Vanot751/SmartGarden-API-Django) | Código fuente del backend. |
 | **Repositorio GitHub (Web-React)** | [SmartGarden-Web-React](https://github.com/Vanot751/SmartGarden-Web-React) | Código fuente del cliente web. |
+| **Simulador Hardware (Velxio)** | [velxio.dev/estebanescaratedual/smartgarden](https://velxio.dev/estebanescaratedual/smartgarden/) | Prototipo ESP32 virtual conectado en vivo al backend. |
 
 ---
 
